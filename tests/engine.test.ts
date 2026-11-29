@@ -322,3 +322,24 @@ describe("audit trail and explanations", () => {
     assert.deepEqual(result.assignmentsByEmployee, { e1: ["s1"], e2: ["s2"] });
   });
 });
+
+describe("unambiguous roster inputs", () => {
+  const rosterShift = shift("duty", "2026-06-10T19:00:00-04:00", "2026-06-11T07:00:00-04:00");
+  const worker = employee("worker", "2020-02-29");
+  const roster = {shifts: [rosterShift], employees: [worker], bids: [bid(worker.id, rosterShift.id)]};
+
+  test("valid offset instants and date-only seniority remain accepted", () => {
+    assert.deepEqual(getAllocation(allocate(roster)).allocatedTo, [worker.id]);
+  });
+
+  test("rejects offset-free shift and impossible calendar dates", () => {
+    assert.throws(() => allocate({...roster, shifts: [{...rosterShift, start: "2026-06-10T19:00:00"}]}), ValidationError);
+    assert.throws(() => allocate({...roster, employees: [{...worker, seniorityDate: "2025-02-29"}]}), ValidationError);
+  });
+
+  test("rejects duplicate roster records and orphan time off", () => {
+    assert.throws(() => allocate({...roster, shifts: [rosterShift, rosterShift]}), /duplicate shift id/);
+    assert.throws(() => allocate({...roster, employees: [worker, worker]}), /duplicate employee id/);
+    assert.throws(() => allocate({...roster, timeOff: [{...rosterShift, employeeId: "unknown"}]}), /unknown employee/);
+  });
+});
