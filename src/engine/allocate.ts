@@ -73,6 +73,14 @@ export function allocate(input: AllocateInput): AllocationResult {
   const shiftsById = new Map(shifts.map(shift => [shift.id, shift]));
   const employeesById = new Map(employees.map(employee => [employee.id, employee]));
 
+  if (shiftsById.size !== shifts.length) throw new ValidationError("duplicate shift id");
+  if (employeesById.size !== employees.length) throw new ValidationError("duplicate employee id");
+  for (const window of timeOff) {
+    if (!employeesById.has(window.employeeId)) {
+      throw new ValidationError(`timeOff references unknown employee ${window.employeeId}`);
+    }
+  }
+
   assertNoDuplicateBids(input.bids);
   for (const bid of input.bids) validateBid(bid, shiftsById, employeesById);
 
@@ -84,10 +92,8 @@ export function allocate(input: AllocateInput): AllocationResult {
 
   const allocations: ShiftAllocation[] = [];
   const rejectedBids: RejectedBid[] = [];
-  const assignmentsByEmployee: Record<string, string[]> = {};
+  const assignments = new Map<string, string[]>();
   const allocatedCount = new Map<string, number>();
-  const bidIndex = new Map<string, Bid>();
-  for (const bid of input.bids) bidIndex.set(`${bid.employeeId}\u0000${bid.shiftId}`, bid);
 
   // Reject bids that fall outside the configured submission window.
   if (config.bidDeadline !== undefined) {
@@ -187,7 +193,9 @@ export function allocate(input: AllocateInput): AllocationResult {
         held.push(shift);
         heldShiftsByEmployee.set(employee.id, held);
         allocatedCount.set(employee.id, (allocatedCount.get(employee.id) ?? 0) + 1);
-        (assignmentsByEmployee[employee.id] ??= []).push(shift.id);
+        const assigned = assignments.get(employee.id) ?? [];
+        assigned.push(shift.id);
+        assignments.set(employee.id, assigned);
       }
     }
 
@@ -209,7 +217,7 @@ export function allocate(input: AllocateInput): AllocationResult {
   return {
     allocations,
     rejectedBids,
-    assignmentsByEmployee,
+    assignmentsByEmployee: Object.fromEntries(assignments),
     deterministic: true
   };
 }

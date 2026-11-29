@@ -15,17 +15,25 @@ export class ValidationError extends Error {
   }
 }
 
-function parseInstant(value: string, field: string): number {
-  const time = Date.parse(value);
-  if (!Number.isFinite(time)) {
+function parseInstant(value: string, field: string, allowDateOnly = false): number {
+  const match = typeof value === "string"
+    ? /^(\d{4}-\d{2}-\d{2})(T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?$/.exec(value)
+    : null;
+  // Date.parse normalizes some out-of-range days instead of rejecting them.
+  const calendarDate = match ? Date.parse(match[1] + "T00:00:00Z") : NaN;
+  const time = match && (match[2] || allowDateOnly) ? Date.parse(value) : NaN;
+  if (
+    !Number.isFinite(time) || !Number.isFinite(calendarDate) ||
+    new Date(calendarDate).toISOString().slice(0, 10) !== match?.[1]
+  ) {
     throw new ValidationError(`${field} is not a valid ISO datetime: ${JSON.stringify(value)}`);
   }
   return time;
 }
 
 function requireNonEmptyId(value: string, field: string): void {
-  if (typeof value !== "string" || value.trim() === "") {
-    throw new ValidationError(`${field} must be a non-empty string`);
+  if (typeof value !== "string" || value.trim() === "" || value.includes("\u0000")) {
+    throw new ValidationError(`${field} must be a non-empty string without NUL characters`);
   }
 }
 
@@ -46,7 +54,7 @@ export function validateShift(shift: Shift): void {
 
 export function validateEmployee(employee: Employee): void {
   requireNonEmptyId(employee.id, "employee.id");
-  parseInstant(employee.seniorityDate, `employee ${employee.id} seniorityDate`);
+  parseInstant(employee.seniorityDate, `employee ${employee.id} seniorityDate`, true);
   if (!Array.isArray(employee.qualifications)) {
     throw new ValidationError(`employee ${employee.id} qualifications must be an array`);
   }
